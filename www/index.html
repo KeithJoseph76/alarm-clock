@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Unsnooze</title>
+
+<style>
+/* Layout: one phone-width column. Big live clock on top, alarm list below, editor sheet inline, full-screen ring takeover with a challenge you must finish to stop it. */
+:root {
+  --bg: #eef1f6;
+  --surface: #ffffff;
+  --fg: #12161f;
+  --muted: #5d6677;
+  --line: #d6dbe5;
+  --accent: #2f4bff;
+  --on-accent: #ffffff;
+  --alert: #d92d20;
+  --on-alert: #ffffff;
+  --ok: #12805c;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1118; --surface: #171b26; --fg: #eef1f8; --muted: #98a1b5; --line: #2a3142;
+    --accent: #8ea0ff; --on-accent: #0e1118; --alert: #ff5a4d; --on-alert: #1a0503; --ok: #4cd1a1;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1118; --surface: #171b26; --fg: #eef1f8; --muted: #98a1b5; --line: #2a3142;
+  --accent: #8ea0ff; --on-accent: #0e1118; --alert: #ff5a4d; --on-alert: #1a0503; --ok: #4cd1a1;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.45;
+  padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.clock { padding: 12px 0 4px; }
+.clock .time { font-family: var(--font-mono); font-weight: 700; font-size: clamp(3.4rem, 17vw, 5.2rem); letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.clock .sec { font-size: 0.4em; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+.clock .date { margin-top: 8px; color: var(--muted); }
+.next { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.92rem; }
+.next b { font-family: var(--font-mono); font-weight: 700; }
+
+h2 { font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; margin: 0; letter-spacing: 0.01em; }
+.row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 14px; font-weight: 700; min-height: 44px; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.btn.danger { color: var(--alert); }
+.btn:active { transform: translateY(1px); }
+
+.alarms { display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.alarm { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.alarm .t { font-family: var(--font-mono); font-weight: 700; font-size: 2rem; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.alarm.off .t, .alarm.off .meta { opacity: 0.45; }
+.alarm .meta { color: var(--muted); font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+.alarm .edit { grid-column: 1; justify-self: start; background: none; border: none; padding: 0; color: var(--accent); font-weight: 700; min-height: 32px; }
+.switch { position: relative; width: 56px; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--line); padding: 0; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--surface); transition: transform .15s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.switch[aria-checked="true"] { background: var(--accent); border-color: transparent; }
+.switch[aria-checked="true"]::after { transform: translateX(24px); }
+
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label, .field .lbl { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.field input[type="time"], .field input[type="text"] { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 48px; width: 100%; }
+.field input[type="time"] { font-family: var(--font-mono); font-size: 1.6rem; font-weight: 700; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; min-width: 44px; min-height: 40px; padding: 6px 10px; font-weight: 700; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.chips.wide .chip { flex: 1 1 40%; text-align: left; }
+.chip small { display: block; font-weight: 500; opacity: 0.8; font-size: 0.78rem; }
+.sheet .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sheet .actions .spacer { flex: 1; }
+
+.how { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.how p { margin: 0; }
+
+/* Ring takeover */
+.ring { position: fixed; inset: 0; z-index: 50; background: var(--alert); color: var(--on-alert); display: flex; flex-direction: column; overflow-y: auto;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 20px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.ring[hidden] { display: none; }
+.ring-inner { width: 100%; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; min-height: 100%; }
+.ring .rt { font-family: var(--font-mono); font-weight: 700; font-size: clamp(3rem, 16vw, 4.6rem); letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; animation: pulse 1s steps(2, jump-none) infinite; }
+.ring .rl { font-size: 1.1rem; font-weight: 700; }
+.ring .rule { font-size: 0.95rem; opacity: 0.9; }
+.dots { display: flex; gap: 8px; }
+.dot { flex: 1; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--on-alert) 25%, transparent); }
+.dot.done { background: var(--on-alert); }
+.dot.now { background: color-mix(in srgb, var(--on-alert) 60%, transparent); }
+.vol { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 0.8rem; }
+.vol .bar { flex: 1; height: 6px; background: color-mix(in srgb, var(--on-alert) 25%, transparent); border-radius: 999px; overflow: hidden; }
+.vol .bar i { display: block; height: 100%; background: var(--on-alert); width: 20%; }
+.challenge { background: var(--surface); color: var(--fg); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.challenge .q { font-family: var(--font-mono); font-weight: 700; font-size: clamp(1.6rem, 8vw, 2.2rem); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.challenge .kind { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.challenge input { background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 12px; font-family: var(--font-mono); font-size: 1.4rem; font-weight: 700; width: 100%; min-height: 56px; }
+.challenge .msg { min-height: 1.4em; font-weight: 700; color: var(--alert); }
+.challenge .go { background: var(--fg); color: var(--bg); border: none; border-radius: 12px; min-height: 52px; font-weight: 700; font-size: 1.05rem; }
+.timer { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.timer i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; }
+.phrase { font-family: var(--font-mono); font-size: 1.15rem; line-height: 1.6; overflow-wrap: anywhere; }
+.phrase .ok { color: var(--ok); }
+.phrase .bad { color: var(--alert); text-decoration: underline; }
+.wrong { animation: shake .35s; }
+@keyframes pulse { 0% { opacity: 1; } 100% { opacity: .55; } }
+@keyframes shake { 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .ring .rt, .wrong { animation: none; } .switch, .switch::after { transition: none; } }
+</style>
+
+</head><body>
+<div class="wrap" id="app">
+  <section class="clock" aria-label="Current time">
+    <div class="time"><span id="hm">--:--</span><span class="sec" id="ss">--</span></div>
+    <div class="date" id="date"></div>
+    <div class="next" id="next">No alarm set</div>
+  </section>
+
+  <section>
+    <div class="row-head">
+      <h2>Alarms</h2>
+      <button class="btn primary" id="addBtn" type="button">New alarm</button>
+    </div>
+    <ul class="alarms" id="list" style="margin-top:12px"></ul>
+  </section>
+
+  <section class="sheet" id="sheet" hidden aria-label="Edit alarm">
+    <div class="field"><label for="fTime">Time</label><input type="time" id="fTime" value="07:00"></div>
+    <div class="field"><label for="fLabel">Label</label><input type="text" id="fLabel" maxlength="30" placeholder="Work, gym, flight"></div>
+    <div class="field"><span class="lbl">Repeat</span><div class="chips" id="fDays"></div></div>
+    <div class="field"><span class="lbl">To stop it you must</span>
+      <div class="chips wide" id="fChal"></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="saveBtn" type="button">Save</button>
+      <button class="btn" id="cancelBtn" type="button">Cancel</button>
+      <span class="spacer"></span>
+      <button class="btn danger" id="delBtn" type="button">Delete</button>
+    </div>
+  </section>
+
+  <section class="actions">
+    <button class="btn" id="testBtn" type="button" style="width:100%">Test ring now (sound on)</button>
+  </section>
+
+  <section class="how">
+    <p>There is no snooze button. Each ring needs three correct answers in a row. A wrong answer sends you back a step and turns the volume up. Leaving the screen resets your progress.</p>
+    <p>This preview rings only while the page is open. The Android app will use exact system alarms so it rings with the screen off.</p>
+  </section>
+</div>
+
+<div class="ring" id="ring" hidden role="alertdialog" aria-modal="true" aria-label="Alarm ringing">
+  <div class="ring-inner">
+    <div>
+      <div class="rt" id="rt">00:00</div>
+      <div class="rl" id="rl">Wake up</div>
+    </div>
+    <div class="dots" id="dots" aria-label="Progress"></div>
+    <div class="vol"><span>VOL</span><span class="bar"><i id="volBar"></i></span></div>
+    <div class="challenge" id="chal"></div>
+    <div class="rule">No snooze. Finish all three to stop the alarm.</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var KEY = 'unsnooze-v1';
+  var DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  var DAYNAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  var CHALS = {
+    mix: { name: 'Mixed', sub: 'Math, typing, memory' },
+    math: { name: 'Math', sub: 'Multiply and add' },
+    type: { name: 'Typing', sub: 'Copy a sentence' },
+    memory: { name: 'Memory', sub: 'Recall 6 digits' }
+  };
+  var ROUNDS = 3;
+  var PHRASES = [
+    'the early bird gets the worm but i want my bed',
+    'sleep is cancelled today and coffee is mandatory',
+    'my pillow is not a place to hide from the day',
+    'i am awake and i am standing up right now',
+    'getting out of bed is the hardest part of the day',
+    'every snooze press only steals tomorrow from me'
+  ];
+
+  var state = load();
+  var editingId = null;
+  var firedKey = {};
+  var ring = null; // active ring state
+  var ac = null, beepTimer = null, volTimer = null, beepN = 0, vol = 0.2, wakeLock = null, memTimer = null, memRaf = null;
+
+  function $(id) { return document.getElementById(id); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function rand(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+  function uid() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) { var s = JSON.parse(raw); if (s && s.alarms) return s; }
+    } catch (e) {}
+    return { alarms: [
+      { id: uid(), time: '06:45', label: 'Work', days: [1,1,1,1,1,0,0], on: true, challenge: 'mix' },
+      { id: uid(), time: '08:30', label: 'Weekend run', days: [0,0,0,0,0,1,1], on: false, challenge: 'math' }
+    ] };
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+  function dayIdx(d) { return (d.getDay() + 6) % 7; }
+  function daysText(a) {
+    var n = a.days.filter(Boolean).length;
+    if (n === 0) return 'Once';
+    if (n === 7) return 'Every day';
+    if (n === 5 && !a.days[5] && !a.days[6]) return 'Weekdays';
+    if (n === 2 && a.days[5] && a.days[6]) return 'Weekends';
+    return a.days.map(function (v, i) { return v ? DAYNAMES[i] : null; }).filter(Boolean).join(' ');
+  }
+
+  /* ---------- clock + list ---------- */
+  function tick() {
+    var now = new Date();
+    $('hm').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    $('ss').textContent = pad(now.getSeconds());
+    $('date').textContent = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    if (ring) $('rt').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    if (!ring) checkAlarms(now);
+    if (now.getSeconds() === 0 || !tick.done) { renderNext(now); tick.done = true; }
+  }
+
+  function checkAlarms(now) {
+    var hm = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    var stamp = now.toDateString() + hm;
+    for (var i = 0; i < state.alarms.length; i++) {
+      var a = state.alarms[i];
+      if (!a.on || a.time !== hm || firedKey[a.id] === stamp) continue;
+      var any = a.days.some(Boolean);
+      if (any && !a.days[dayIdx(now)]) continue;
+      firedKey[a.id] = stamp;
+      startRing(a, false);
+      return;
+    }
+  }
+
+  function nextOccurrence(a, now) {
+    var p = a.time.split(':');
+    for (var d = 0; d < 8; d++) {
+      var t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, +p[0], +p[1], 0, 0);
+      if (t <= now) continue;
+      if (a.days.some(Boolean) && !a.days[dayIdx(t)]) continue;
+      return t;
+    }
+    return null;
+  }
+
+  function renderNext(now) {
+    var best = null;
+    state.alarms.forEach(function (a) {
+      if (!a.on) return;
+      var t = nextOccurrence(a, now);
+      if (t && (!best || t < best.t)) best = { t: t, a: a };
+    });
+    var el = $('next');
+    if (!best) { el.textContent = 'No alarm set'; return; }
+    var mins = Math.max(1, Math.round((best.t - now) / 60000));
+    var h = Math.floor(mins / 60), m = mins % 60;
+    el.innerHTML = 'Next rings in <b>' + (h ? h + 'h ' : '') + m + 'm</b>';
+  }
+
+  function renderList() {
+    var ul = $('list');
+    ul.innerHTML = '';
+    if (!state.alarms.length) {
+      var li = document.createElement('li');
+      li.className = 'alarm';
+      li.innerHTML = '<div class="meta">No alarms yet. Tap New alarm to add one.</div>';
+      ul.appendChild(li);
+    }
+    state.alarms.slice().sort(function (a, b) { return a.time < b.time ? -1 : 1; }).forEach(function (a) {
+      var li = document.createElement('li');
+      li.className = 'alarm' + (a.on ? '' : ' off');
+      var left = document.createElement('div');
+      left.style.minWidth = '0';
+      var t = document.createElement('div'); t.className = 't'; t.textContent = a.time;
+      var m = document.createElement('div'); m.className = 'meta';
+      m.textContent = (a.label ? a.label + ' · ' : '') + daysText(a) + ' · ' + CHALS[a.challenge].name;
+      left.appendChild(t); left.appendChild(m);
+      var sw = document.createElement('button');
+      sw.className = 'switch'; sw.type = 'button'; sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-checked', a.on ? 'true' : 'false');
+      sw.setAttribute('aria-label', 'Alarm ' + a.time + (a.label ? ' ' + a.label : ''));
+      sw.addEventListener('click', function () { a.on = !a.on; save(); renderList(); renderNext(new Date()); });
+      var ed = document.createElement('button');
+      ed.className = 'edit'; ed.type = 'button'; ed.textContent = 'Edit';
+      ed.addEventListener('click', function () { openEditor(a.id); });
+      li.appendChild(left); li.appendChild(sw); li.appendChild(ed);
+      ul.appendChild(li);
+    });
+  }
+
+  /* ---------- editor ---------- */
+  var draft = null;
+  function openEditor(id) {
+    editingId = id;
+    var a = id ? state.alarms.filter(function (x) { return x.id === id; })[0] : null;
+    draft = a ? JSON.parse(JSON.stringify(a)) : { id: null, time: '07:00', label: '', days: [1,1,1,1,1,0,0], on: true, challenge: 'mix' };
+    $('fTime').value = draft.time; $('fLabel').value = draft.label;
+    $('delBtn').hidden = !a;
+    drawEditorChips();
+    $('sheet').hidden = false;
+    $('sheet').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function drawEditorChips() {
+    var d = $('fDays'); d.innerHTML = '';
+    DAYS.forEach(function (n, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = n;
+      b.setAttribute('aria-label', DAYNAMES[i]);
+      b.setAttribute('aria-pressed', draft.days[i] ? 'true' : 'false');
+      b.addEventListener('click', function () { draft.days[i] = draft.days[i] ? 0 : 1; drawEditorChips(); });
+      d.appendChild(b);
+    });
+    var c = $('fChal'); c.innerHTML = '';
+    Object.keys(CHALS).forEach(function (k) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.innerHTML = CHALS[k].name + '<small>' + CHALS[k].sub + '</small>';
+      b.setAttribute('aria-pressed', draft.challenge === k ? 'true' : 'false');
+      b.addEventListener('click', function () { draft.challenge = k; drawEditorChips(); });
+      c.appendChild(b);
+    });
+  }
+  $('addBtn').addEventListener('click', function () { openEditor(null); });
+  $('cancelBtn').addEventListener('click', function () { $('sheet').hidden = true; });
+  $('saveBtn').addEventListener('click', function () {
+    draft.time = $('fTime').value || '07:00';
+    draft.label = $('fLabel').value.trim();
+    draft.on = true;
+    if (editingId) {
+      state.alarms = state.alarms.map(function (x) { return x.id === editingId ? Object.assign({}, draft, { id: editingId }) : x; });
+    } else { draft.id = uid(); state.alarms.push(draft); }
+    save(); renderList(); renderNext(new Date()); $('sheet').hidden = true;
+  });
+  $('delBtn').addEventListener('click', function () {
+    state.alarms = state.alarms.filter(function (x) { return x.id !== editingId; });
+    save(); renderList(); renderNext(new Date()); $('sheet').hidden = true;
+  });
+
+  /* ---------- audio ---------- */
+  function unlock() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    } catch (e) {}
+  }
+  document.addEventListener('pointerdown', unlock);
+  document.addEventListener('keydown', unlock);
+
+  function beep() {
+    if (!ac || ac.state !== 'running') return;
+    try {
+      var t = ac.currentTime, hi = (beepN++ % 2 === 0);
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'square'; o.frequency.value = hi ? 988 : 740;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.01, vol * 0.3), t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(g); g.connect(ac.destination);
+      o.start(t); o.stop(t + 0.25);
+    } catch (e) {}
+  }
+  function startSound() {
+    vol = 0.2; beepN = 0; setVol();
+    clearInterval(beepTimer); clearInterval(volTimer);
+    beepTimer = setInterval(function () {
+      beep();
+      try { if (navigator.vibrate) navigator.vibrate(200); } catch (e) {}
+    }, 320);
+    volTimer = setInterval(function () { vol = Math.min(1, vol + 0.015); setVol(); }, 1000);
+  }
+  function stopSound() { clearInterval(beepTimer); clearInterval(volTimer); try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {} }
+  function setVol() { $('volBar').style.width = Math.round(vol * 100) + '%'; }
+
+  /* ---------- ringing ---------- */
+  function startRing(a, isTest) {
+    unlock();
+    var seq = ['math', 'type', 'memory'];
+    var off = rand(0, 2);
+    ring = { alarm: a, test: isTest, round: 0, order: [] };
+    for (var i = 0; i < ROUNDS; i++) ring.order.push(a.challenge === 'mix' ? seq[(off + i) % 3] : a.challenge);
+    $('rl').textContent = (a.label || 'Wake up') + (isTest ? ' (test)' : '');
+    $('ring').hidden = false;
+    document.body.style.overflow = 'hidden';
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (w) { wakeLock = w; }, function () {}); } catch (e) {}
+    startSound();
+    nextChallenge();
+    tick();
+  }
+  function stopRing() {
+    ring = null;
+    clearTimeout(memTimer); cancelAnimationFrame(memRaf);
+    stopSound();
+    $('ring').hidden = true;
+    document.body.style.overflow = '';
+    try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {}
+    renderNext(new Date());
+  }
+  function drawDots() {
+    var d = $('dots'); d.innerHTML = '';
+    for (var i = 0; i < ROUNDS; i++) {
+      var s = document.createElement('span');
+      s.className = 'dot' + (i < ring.round ? ' done' : i === ring.round ? ' now' : '');
+      d.appendChild(s);
+    }
+  }
+  function solved() {
+    ring.round++;
+    if (ring.round >= ROUNDS) { stopRing(); return; }
+    nextChallenge();
+  }
+  function failed(msgEl) {
+    vol = Math.min(1, vol + 0.2); setVol();
+    var back = ring.round > 0;
+    if (back) ring.round--;
+    var c = $('chal');
+    c.classList.remove('wrong'); void c.offsetWidth; c.classList.add('wrong');
+    setTimeout(function () { if (ring) nextChallenge(back ? 'Wrong. Back one step and louder.' : 'Wrong. Louder now.'); }, 450);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (ring && document.hidden) { ring.round = 0; }
+    if (ring && !document.hidden) { nextChallenge('You left the screen. Progress reset.'); unlock(); }
+  });
+
+  function nextChallenge(note) {
+    clearTimeout(memTimer); cancelAnimationFrame(memRaf);
+    drawDots();
+    var kind = ring.order[ring.round];
+    var box = $('chal');
+    box.classList.remove('wrong');
+    if (kind === 'math') mathChallenge(box, note);
+    else if (kind === 'type') typeChallenge(box, note);
+    else memoryChallenge(box, note);
+  }
+
+  function mathChallenge(box, note) {
+    var a = rand(13, 48), b = rand(3, 9), c = rand(11, 59);
+    var ans = a * b + c;
+    box.innerHTML = '<div class="kind">Math · step ' + (ring.round + 1) + ' of ' + ROUNDS + '</div>' +
+      '<div class="q">' + a + ' × ' + b + ' + ' + c + '</div>' +
+      '<input id="ans" inputmode="numeric" autocomplete="off" aria-label="Answer" placeholder="Answer">' +
+      '<div class="msg" id="msg"></div><button class="go" id="go" type="button">Check</button>';
+    $('msg').textContent = note || '';
+    var inp = $('ans');
+    function check() {
+      if (parseInt(inp.value, 10) === ans) solved(); else failed();
+    }
+    $('go').addEventListener('click', check);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') check(); });
+    setTimeout(function () { inp.focus(); }, 50);
+  }
+
+  function typeChallenge(box, note) {
+    var phrase = PHRASES[rand(0, PHRASES.length - 1)];
+    box.innerHTML = '<div class="kind">Typing · step ' + (ring.round + 1) + ' of ' + ROUNDS + '</div>' +
+      '<div class="phrase" id="ph"></div>' +
+      '<input id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type the sentence">' +
+      '<div class="msg" id="msg"></div>';
+    $('msg').textContent = note || '';
+    var inp = $('ans'), ph = $('ph');
+    function paint() {
+      var v = inp.value.toLowerCase(), html = '';
+      for (var i = 0; i < phrase.length; i++) {
+        var ch = phrase[i] === ' ' ? '&nbsp;' : phrase[i];
+        if (i < v.length) html += '<span class="' + (v[i] === phrase[i] ? 'ok' : 'bad') + '">' + ch + '</span>';
+        else html += ch;
+      }
+      ph.innerHTML = html;
+    }
+    paint();
+    inp.addEventListener('paste', function (e) { e.preventDefault(); });
+    inp.addEventListener('drop', function (e) { e.preventDefault(); });
+    inp.addEventListener('input', function () {
+      paint();
+      if (inp.value.toLowerCase().trim() === phrase) solved();
+    });
+    setTimeout(function () { inp.focus(); }, 50);
+  }
+
+  function memoryChallenge(box, note) {
+    var digits = '';
+    for (var i = 0; i < 6; i++) digits += rand(0, 9);
+    var SHOW = 3500;
+    box.innerHTML = '<div class="kind">Memory · step ' + (ring.round + 1) + ' of ' + ROUNDS + '</div>' +
+      '<div class="q" id="q">' + digits.split('').join(' ') + '</div>' +
+      '<div class="timer"><i id="tm"></i></div>' +
+      '<div class="msg" id="msg"></div>';
+    $('msg').textContent = note || 'Memorise it.';
+    var start = performance.now();
+    function frame(t) {
+      var p = Math.min(1, (t - start) / SHOW);
+      var tm = $('tm'); if (tm) tm.style.transform = 'scaleX(' + (1 - p) + ')';
+      if (p < 1) memRaf = requestAnimationFrame(frame);
+    }
+    memRaf = requestAnimationFrame(frame);
+    memTimer = setTimeout(function () {
+      if (!ring) return;
+      box.innerHTML = '<div class="kind">Memory · step ' + (ring.round + 1) + ' of ' + ROUNDS + '</div>' +
+        '<div class="q">Enter the 6 digits</div>' +
+        '<input id="ans" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="Digits" placeholder="______">' +
+        '<div class="msg" id="msg"></div><button class="go" id="go" type="button">Check</button>';
+      var inp = $('ans');
+      function check() { if (inp.value === digits) solved(); else failed(); }
+      $('go').addEventListener('click', check);
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') check(); });
+      inp.focus();
+    }, SHOW);
+  }
+
+  $('testBtn').addEventListener('click', function () {
+    unlock();
+    startRing({ id: 'test', label: 'Test alarm', challenge: 'mix' }, true);
+  });
+
+  renderList();
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
+
+</body></html>

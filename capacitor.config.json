@@ -1,0 +1,6 @@
+{
+  "appId": "app.unsnooze.alarm",
+  "appName": "Unsnooze",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
